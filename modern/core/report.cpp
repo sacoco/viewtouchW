@@ -44,8 +44,7 @@ std::vector<std::string> Report::find(const std::string &label) const
 
 std::string ReportContext::money(Money m) const
 {
-    const std::string s = m.toString();
-    return s.front() == '-' ? "-" + settings.currencySymbol + s.substr(1) : settings.currencySymbol + s;
+    return moneyText(settings, m);
 }
 
 Money cashIntoDrawer(const Check &check, const TaxRates &rates)
@@ -94,6 +93,7 @@ Report salesSummary(const std::vector<Check> &closed, const ReportContext &ctx, 
     Money items, giftCards, discounts, net, tax, total, change, rounding, gratuity, tips, surcharges, staffMeals, taxedGratuity;
     std::int64_t staffMealChecks = 0;
     std::map<TaxClass, Money> taxByClass, taxableByClass;
+    std::map<std::string, TaxLine> taxLineTotals;
     std::map<std::string, Money> byTender;           // tender name -> amount
     std::map<std::string, TenderKind> kindOf;
     std::vector<std::string> tenderOrder;
@@ -107,7 +107,7 @@ Report salesSummary(const std::vector<Check> &closed, const ReportContext &ctx, 
             exemptSales += t.netSales();
             ++exemptChecks;
         }
-        items += t.items - t.giftCardsSold;
+        items += (t.taxLines.empty() ? t.items : t.subtotal + t.discounts) - t.giftCardsSold;
         giftCards += t.giftCardsSold;
         discounts += t.discounts;
         net += t.netSales();
@@ -127,6 +127,18 @@ Report salesSummary(const std::vector<Check> &closed, const ReportContext &ctx, 
             taxByClass[cls] += amount;
         for (const auto &[cls, amount] : t.taxableByClass)
             taxableByClass[cls] += amount;
+        for (const TaxLine &line : t.taxLines) {
+            TaxLine &agg = taxLineTotals[line.id];
+            if (agg.id.empty()) {
+                agg.id = line.id;
+                agg.name = line.name;
+                agg.kind = line.kind;
+                agg.ratePpm = line.ratePpm;
+                agg.included = line.included;
+            }
+            agg.base += line.base;
+            agg.amount += line.amount;
+        }
         for (const Payment &p : c.payments) {
             if (p.kind == TenderKind::Discount)
                 continue;
@@ -159,17 +171,27 @@ Report salesSummary(const std::vector<Check> &closed, const ReportContext &ctx, 
     // For the sales tax return: what each tax is on, and what had none.
     r.section("Sales tax");
     Money taxable;
-    for (const auto &[cls, amount] : taxableByClass) {
-        r.line({"Taxable " + toString(cls) + " sales", ctx.money(amount)});   // "Taxable food sales"
-        taxable += amount;
+    if (!taxLineTotals.empty()) {
+        for (const auto &[id, line] : taxLineTotals) {
+            taxable += line.base;
+            r.line({line.name + " taxable", ctx.money(line.base)});
+            r.line({line.name, ctx.money(line.amount)});
+        }
+    } else {
+        for (const auto &[cls, amount] : taxableByClass) {
+            r.line({"Taxable " + toString(cls) + " sales", ctx.money(amount)});   // "Taxable food sales"
+            taxable += amount;
+        }
     }
     r.line({"Non-taxable sales", ctx.money(net - taxable)});
     if (exemptChecks > 0)
         r.line({"  of which tax-exempt, with certificates (" + count(exemptChecks) + ")", ctx.money(exemptSales)});
     if (taxedGratuity.cents() != 0)
         r.line({"Taxable gratuity (service charges)", ctx.money(taxedGratuity)});
-    for (const auto &[cls, amount] : taxByClass)
-        r.line({capitalized(toString(cls)) + " tax", ctx.money(amount)});
+    if (taxLineTotals.empty()) {
+        for (const auto &[cls, amount] : taxByClass)
+            r.line({capitalized(toString(cls)) + " tax", ctx.money(amount)});
+    }
     r.total({"Sales tax", ctx.money(tax)});
 
     r.section("Total");

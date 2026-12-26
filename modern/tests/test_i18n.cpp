@@ -172,7 +172,7 @@ TEST_CASE("The page editor's fields in Spanish", "[i18n][editori18n]")
     CHECK(jump);
     // The page list: kinds and roles by name.
     CHECK(e.pageKindName(u"manager"_s) == u"Gerente"_s);
-    CHECK(e.pageRoleName(u"weigh"_s) == u"Pesar"_s);
+    CHECK(e.pageRoleName(u"weigh"_s) == u"Pesaje"_s);
     CHECK(e.pageKindName(u"somethingNew"_s) == u"somethingNew"_s);
     bool kindOption = false;
     for (const QVariant &o : find(e.pageFields(), u"kind"_s)[u"options"_s].toList())

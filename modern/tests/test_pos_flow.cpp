@@ -4661,7 +4661,7 @@ TEST_CASE("UI: the screen speaks the language of whoever logs in", "[flow][ui][i
     QTest::qWait(50);
     REQUIRE(s.c.jumpTo(u"tables"_s));
     QTest::qWait(50);
-    CHECK(shows(u"Orden rápida"_s));                      // page buttons
+    CHECK(shows(u"Pedido rápido"_s));                     // page buttons
     CHECK(shows(u"Cuentas abiertas"_s));
     s.shot("19-spanish-tables");
     s.pos.logout();

@@ -1,6 +1,7 @@
 // PosService: saving and removing the manager screens' records, checked first.
 
 #include "app/pos_admin_shared.hh"
+#include "core/country.hh"
 
 #include <QDateTime>
 #include <QHash>
@@ -272,61 +273,98 @@ bool PosService::saveAdminRecord(const QString &panel, int index, const QVariant
         settingsChanged();
         ok = true;
     } else if (panel == u"taxes") {
-        // Where the store is: its state (and that state's labor rules), its
-        // ZIP code and which rate in it.
-        bool stateNow = false;   // a state just chosen: its gratuity rule over the form's
-        if (record.contains(u"state"_s) && !setStoreState(ss(record.value(u"state"_s).toString()), &stateNow))
-            return false;
-        bool zipChanged = false;
-        if (record.contains(u"zip"_s)) {
-            const QString zip = record.value(u"zip"_s).toString().trimmed();
-            static const QRegularExpression zipCode(u"^\\d{5}(-\\d{4})?$"_s);
-            if (!zip.isEmpty() && !zipCode.match(zip).hasMatch())
-                return fail(tr("A ZIP code is 5 digits."));
-            if (ss(zip.left(5)) != s_->settings.storeZip) {
-                s_->settings.taxWhere.clear();   // another ZIP code: its own choices
-                zipChanged = true;
-            }
-            s_->settings.storeZip = ss(zip.left(5));
-        }
-        if (record.contains(u"taxWhere"_s) && !zipChanged)
-            s_->settings.taxWhere = ss(record.value(u"taxWhere"_s).toString());
-        const double rates[] = {number(record, u"food"), number(record, u"alcohol"),
-                                number(record, u"merchandise"), number(record, u"room")};
-        for (double r : rates) {
-            if (r < 0 || r > 100)
+        if (s_->settings.country == "CO") {
+            const double inc = number(record, u"food");
+            const double iva = number(record, u"merchandise");
+            if (inc < 0 || inc > 100 || iva < 0 || iva > 100)
                 return fail(tr("Tax rates must be between 0 and 100%."));
-        }
-        if (record.value(u"useSuggested"_s).toBool()) {
-            // The rates where the store is (the manager asked).
-            const TaxSuggestion here = taxHere();
-            if (!here.found)
-                return fail(here.problem);
-            s_->settings.tax.foodPpm = ppmFromPercent(here.food);
-            s_->settings.tax.alcoholPpm = ppmFromPercent(here.alcohol);
-            s_->settings.tax.merchandisePpm = ppmFromPercent(here.sales);
-            s_->settings.taxAreaAsOf = ss(here.asOf);
+            auto setRuleRate = [&](const std::string &id, std::int64_t ppm) {
+                for (TaxRule &r : s_->settings.tax.rules)
+                    if (r.id == id)
+                        r.ratePpm = ppm;
+            };
+            setRuleRate("CO_INC8", ppmFromPercent(inc));
+            setRuleRate("CO_IVA19", ppmFromPercent(iva));
+            s_->settings.tax.foodPpm = ppmFromPercent(inc);
+            s_->settings.tax.alcoholPpm = ppmFromPercent(inc);
+            s_->settings.tax.merchandisePpm = ppmFromPercent(iva);
+            s_->settings.tax.roomPpm = 0;
+            s_->settings.tax.taxTakeoutFood = record.contains(u"taxTakeoutFood"_s)
+                                                   ? record.value(u"taxTakeoutFood"_s).toBool()
+                                                   : true;
+            if (record.contains(u"cashRounding"_s)) {
+                const int step = record.value(u"cashRounding"_s).toInt();
+                if (step != 0 && step != 5 && step != 10 && step != 10000 && step != 50000)
+                    return fail(tr("Cash rounding is to 5 or 10 cents, or none."));
+                s_->settings.tax.cashRoundingCents = step;
+            }
+            settingsChanged();
+            ok = true;
         } else {
-            s_->settings.tax.foodPpm = ppmFromPercent(rates[0]);
-            s_->settings.tax.alcoholPpm = ppmFromPercent(rates[1]);
-            s_->settings.tax.merchandisePpm = ppmFromPercent(rates[2]);
+            // Where the store is: its state (and that state's labor rules), its
+            // ZIP code and which rate in it.
+            bool stateNow = false;   // a state just chosen: its gratuity rule over the form's
+            if (record.contains(u"state"_s) && !setStoreState(ss(record.value(u"state"_s).toString()), &stateNow))
+                return false;
+            bool zipChanged = false;
+            if (record.contains(u"zip"_s)) {
+                const QString zip = record.value(u"zip"_s).toString().trimmed();
+                static const QRegularExpression zipCode(u"^\\d{5}(-\\d{4})?$"_s);
+                if (!zip.isEmpty() && !zipCode.match(zip).hasMatch())
+                    return fail(tr("A ZIP code is 5 digits."));
+                if (ss(zip.left(5)) != s_->settings.storeZip) {
+                    s_->settings.taxWhere.clear();   // another ZIP code: its own choices
+                    zipChanged = true;
+                }
+                s_->settings.storeZip = ss(zip.left(5));
+            }
+            if (record.contains(u"taxWhere"_s) && !zipChanged)
+                s_->settings.taxWhere = ss(record.value(u"taxWhere"_s).toString());
+            const double rates[] = {number(record, u"food"), number(record, u"alcohol"),
+                                    number(record, u"merchandise"), number(record, u"room")};
+            for (double r : rates) {
+                if (r < 0 || r > 100)
+                    return fail(tr("Tax rates must be between 0 and 100%."));
+            }
+            if (record.value(u"useSuggested"_s).toBool()) {
+                // The rates where the store is (the manager asked).
+                const TaxSuggestion here = taxHere();
+                if (!here.found)
+                    return fail(here.problem);
+                s_->settings.tax.foodPpm = ppmFromPercent(here.food);
+                s_->settings.tax.alcoholPpm = ppmFromPercent(here.alcohol);
+                s_->settings.tax.merchandisePpm = ppmFromPercent(here.sales);
+                s_->settings.taxAreaAsOf = ss(here.asOf);
+            } else {
+                s_->settings.tax.foodPpm = ppmFromPercent(rates[0]);
+                s_->settings.tax.alcoholPpm = ppmFromPercent(rates[1]);
+                s_->settings.tax.merchandisePpm = ppmFromPercent(rates[2]);
+            }
+            s_->settings.tax.roomPpm = ppmFromPercent(rates[3]);
+            s_->settings.tax.taxTakeoutFood = record.value(u"taxTakeoutFood"_s).toBool();
+            if (record.contains(u"taxGratuity"_s) && !stateNow)
+                s_->settings.tax.taxGratuity = record.value(u"taxGratuity"_s).toBool();
+            if (record.contains(u"cashRounding"_s)) {
+                const int step = record.value(u"cashRounding"_s).toInt();
+                if (step != 0 && step != 5 && step != 10)
+                    return fail(tr("Cash rounding is to 5 or 10 cents, or none."));
+                s_->settings.tax.cashRoundingCents = step;
+            }
+            settingsChanged();
+            ok = true;
         }
-        s_->settings.tax.roomPpm = ppmFromPercent(rates[3]);
-        s_->settings.tax.taxTakeoutFood = record.value(u"taxTakeoutFood"_s).toBool();
-        if (record.contains(u"taxGratuity"_s) && !stateNow)
-            s_->settings.tax.taxGratuity = record.value(u"taxGratuity"_s).toBool();
-        if (record.contains(u"cashRounding"_s)) {
-            const int step = record.value(u"cashRounding"_s).toInt();
-            if (step != 0 && step != 5 && step != 10)
-                return fail(tr("Cash rounding is to 5 or 10 cents, or none."));
-            s_->settings.tax.cashRoundingCents = step;
-        }
-        settingsChanged();
-        ok = true;
     } else if (panel == u"store") {
         const QString name = record.value(u"storeName"_s).toString().trimmed();
         if (name.isEmpty())
             return fail(tr("The store needs a name."));
+        const QString requestedCountry = record.value(u"country"_s, qs(s_->settings.country)).toString();
+        bool countryChanged = false;
+        if (requestedCountry != qs(s_->settings.country)) {
+            if (!countryProfileFor(ss(requestedCountry)))
+                return fail(tr("Choose a country."));
+            applyCountryProfile(s_->settings, ss(requestedCountry));
+            countryChanged = true;
+        }
         s_->settings.storeName = ss(name);
         if (record.contains(u"serviceMode"_s)) {
             const QString mode = record.value(u"serviceMode"_s).toString();
@@ -342,21 +380,33 @@ bool PosService::saveAdminRecord(const QString &panel, int index, const QVariant
             s_->settings.truckSendNew = record.value(u"truckSendNew"_s).toBool();
         if (record.contains(u"orderNumbers"_s))
             s_->settings.orderNumbers = record.value(u"orderNumbers"_s).toBool();
-        s_->settings.currencySymbol = ss(record.value(u"currencySymbol"_s).toString());
+        if (!countryChanged) {
+            s_->settings.currencySymbol = ss(record.value(u"currencySymbol"_s).toString());
+            if (record.contains(u"decimalSeparator"_s))
+                s_->settings.decimalSeparator = ss(record.value(u"decimalSeparator"_s).toString());
+            if (record.contains(u"thousandsSeparator"_s))
+                s_->settings.thousandsSeparator = ss(record.value(u"thousandsSeparator"_s).toString());
+            if (record.contains(u"decimalPlaces"_s))
+                s_->settings.decimalPlaces = std::clamp(record.value(u"decimalPlaces"_s).toString().toInt(), 0, 2);
+        }
         s_->settings.receiptHeader = ss(record.value(u"receiptHeader"_s).toString());
         s_->settings.receiptFooter = ss(record.value(u"receiptFooter"_s).toString());
         if (record.contains(u"receiptFreeChoices"_s))
             s_->settings.receiptFreeChoices = record.value(u"receiptFreeChoices"_s).toBool();
         if (record.contains(u"soldOutBackNextDay"_s))
             s_->settings.soldOutBackNextDay = record.value(u"soldOutBackNextDay"_s).toBool();
-        const double gratuity = number(record, u"gratuityPercent");
-        if (gratuity < 0 || gratuity > 100)
-            return fail(tr("Gratuity is between 0 and 100%."));
-        s_->settings.gratuityBp = std::llround(gratuity * 100.0);
-        s_->settings.gratuityMinGuests = std::max(1, record.value(u"gratuityMinGuests"_s, 6).toInt());
+        if (!countryChanged) {
+            const double gratuity = number(record, u"gratuityPercent");
+            if (gratuity < 0 || gratuity > 100)
+                return fail(tr("Gratuity is between 0 and 100%."));
+            s_->settings.gratuityBp = std::llround(gratuity * 100.0);
+            s_->settings.gratuityMinGuests = std::max(1, record.value(u"gratuityMinGuests"_s, 6).toInt());
+            if (record.contains(u"gratuityVoluntary"_s))
+                s_->settings.voluntaryGratuity = record.value(u"gratuityVoluntary"_s).toBool();
+        }
         if (record.contains(u"cashMode"_s))
             s_->settings.cashMode = cashModeFromString(ss(record.value(u"cashMode"_s).toString()));
-        if (record.contains(u"language"_s)) {
+        if (record.contains(u"language"_s) && !countryChanged) {
             const QString lang = record.value(u"language"_s).toString();
             if (std::ranges::none_of(i18n::languages(), [&](const i18n::Language &l) { return l.code == lang; }))
                 return fail(tr("Choose a language."));
@@ -423,7 +473,7 @@ bool PosService::saveAdminRecord(const QString &panel, int index, const QVariant
             if (!pieces.empty())
                 s_->settings.cashDenominations = pieces;
         }
-        if (record.contains(u"tipPercents"_s)) {
+        if (record.contains(u"tipPercents"_s) && !countryChanged) {
             std::vector<int> tips;
             for (const QString &part : record.value(u"tipPercents"_s).toString().split(u',', Qt::SkipEmptyParts)) {
                 const int v = part.trimmed().remove(u'%').toInt();
@@ -633,7 +683,7 @@ bool PosService::saveAdminRecord(const QString &panel, int index, const QVariant
                 return fail(tr("Choose where card tips are asked."));
             s_->settings.cardTipOn = ss(on);
         }
-        if (record.contains(u"cardCurrency"_s)) {
+        if (record.contains(u"cardCurrency"_s) && !countryChanged) {
             const QString currency = record.value(u"cardCurrency"_s).toString().trimmed().toLower();
             if (currency.size() != 3 || !std::ranges::all_of(currency, [](QChar ch) { return ch.isLetter(); }))
                 return fail(tr("Write the currency as three letters, like usd."));

@@ -1091,7 +1091,8 @@ public:
     bool priceCheckCode(const QString &code);
     // The setup guide (managers): what's set so far, and each step.
     QVariantMap setupInfo() const override;
-    bool setupStore(const QString &name, const QString &receiptLines, const QString &serviceMode = QString());
+    bool setupStore(const QString &name, const QString &receiptLines, const QString &serviceMode = QString(),
+                    const QString &country = QString());
     // A new store (nothing sold, the guide not finished): start over as
     // another starter set ("foodTruck:taqueria", "retail:books"), after a
     // backup; ViewTouch restarts with it. A manager's (Factory reset is the

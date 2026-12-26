@@ -1,7 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace vt::core {
 
@@ -12,6 +15,17 @@ enum class TaxClass { None, Food, Alcohol, Merchandise, Room };
 
 inline constexpr TaxClass kTaxClasses[] = {TaxClass::Food, TaxClass::Alcohol, TaxClass::Merchandise,
                                            TaxClass::Room};
+
+// One generic tax applied in a rules-based profile (e.g. Colombia's INC 8 %
+// or IVA 19 %). Legacy US stores keep using the four ppm fields below.
+struct TaxRule {
+    std::string id;       // stable code, e.g. "CO_INC8"
+    std::string name;     // shown on checks and reports, e.g. "INC 8%"
+    std::string kind;     // "sales", "iva", "inc", "other"
+    std::int64_t ratePpm = 0;   // 80000 = 8%
+    bool included = false;      // the menu price already includes this tax
+    bool operator==(const TaxRule &) const = default;
+};
 
 struct TaxRates {
     // Parts per million: 82500 = 8.25%, 99750 = 9.975%.
@@ -28,6 +42,20 @@ struct TaxRates {
     // Where pennies are gone: a check paid in cash is rounded to the
     // nearest 5 (or 10) cents. 0: no rounding. Cards are never rounded.
     int cashRoundingCents = 0;
+    // Rules-based profiles (Colombia, later other countries). Empty: the
+    // legacy four-class fields above, unchanged. defaultTaxCode maps each
+    // legacy class to a rule id unless an item/line names its own taxCode.
+    std::vector<TaxRule> rules;
+    std::map<TaxClass, std::string> defaultTaxCode;
+
+    bool rulesBased() const { return !rules.empty(); }
+    const TaxRule *rule(const std::string &id) const
+    {
+        for (const TaxRule &r : rules)
+            if (r.id == id)
+                return &r;
+        return nullptr;
+    }
 
     constexpr std::int64_t ratePpm(TaxClass c) const
     {

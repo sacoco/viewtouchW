@@ -33,10 +33,10 @@ set(VTM_REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # core: pure C++ domain library (no Qt). Always buildable.
 # ---------------------------------------------------------------------------
 add_library(vtm_core STATIC
-    core/money.hh core/tax.hh core/menu.hh core/employee.hh core/check.hh core/settings.hh
+    core/money.hh core/tax.hh core/menu.hh core/employee.hh core/check.hh core/settings.hh core/country.hh
     core/day.hh core/report.hh core/customer.hh core/waitlist.hh core/inventory.hh
     core/rush.hh
-    core/core.cpp core/report.cpp core/rush.cpp
+    core/core.cpp core/report.cpp core/rush.cpp core/country.cpp
 )
 target_include_directories(vtm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

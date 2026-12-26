@@ -48,6 +48,42 @@ Money money(const QJsonValue &v) { return Money::fromCents(std::clamp<qint64>(v.
 // A rate or a share in basis points / parts per million: 0 to 100% (1,000,000 ppm).
 qint64 fraction(const QJsonValue &v, qint64 whole) { return std::clamp<qint64>(v.toInteger(), 0, whole); }
 
+QJsonObject taxRulesToJson(const TaxRates &r)
+{
+    if (!r.rulesBased())
+        return {};
+    QJsonArray rules;
+    for (const TaxRule &rule : r.rules)
+        rules.append(QJsonObject{{u"id"_s, qs(rule.id)}, {u"name"_s, qs(rule.name)}, {u"kind"_s, qs(rule.kind)},
+                                 {u"ratePpm"_s, qint64(rule.ratePpm)}, {u"included"_s, rule.included}});
+    QJsonObject codes;
+    for (const auto &[cls, code] : r.defaultTaxCode)
+        codes.insert(qs(toString(cls)), qs(code));
+    return {{u"rules"_s, rules}, {u"defaultTaxCode"_s, codes}};
+}
+
+void taxRulesFromJson(const QJsonObject &o, TaxRates &r)
+{
+    if (!o.contains(u"rules"_s))
+        return;
+    r.rules.clear();
+    r.defaultTaxCode.clear();
+    for (const QJsonValue &v : o.value(u"rules").toArray()) {
+        const QJsonObject x = v.toObject();
+        TaxRule rule;
+        rule.id = ss(x.value(u"id").toString());
+        rule.name = ss(x.value(u"name").toString());
+        rule.kind = ss(x.value(u"kind").toString());
+        rule.ratePpm = std::clamp<qint64>(x.value(u"ratePpm").toInteger(), 0, 1'000'000);
+        rule.included = x.value(u"included").toBool(false);
+        if (!rule.id.empty())
+            r.rules.push_back(std::move(rule));
+    }
+    const QJsonObject codes = o.value(u"defaultTaxCode").toObject();
+    for (auto it = codes.begin(); it != codes.end(); ++it)
+        r.defaultTaxCode[taxClassFromString(ss(it.key()))] = ss(it.value().toString());
+}
+
 } // namespace
 
 // --- checks --------------------------------------------------------------------
@@ -109,6 +145,8 @@ QJsonObject toJson(const Check &c)
             {u"taxClass"_s, qs(toString(l.taxClass))}, {u"sent"_s, l.sent}, {u"voided"_s, l.voided},
             {u"sentAt"_s, qint64(l.sentAt)},
         };
+        if (!l.taxCode.empty())
+            lo.insert(u"taxCode"_s, qs(l.taxCode));
         if (l.qualifier != Qualifier::None)
             lo.insert(u"qualifier"_s, qs(toString(l.qualifier)));
         if (!mods.isEmpty())
@@ -238,10 +276,14 @@ QJsonObject toJson(const Check &c)
              if (!c.closedRates)
                  return QJsonValue();
              const TaxRates &r = *c.closedRates;
-             return QJsonValue(QJsonObject{{u"food"_s, qint64(r.foodPpm)}, {u"alcohol"_s, qint64(r.alcoholPpm)},
-                                           {u"merchandise"_s, qint64(r.merchandisePpm)}, {u"room"_s, qint64(r.roomPpm)},
-                                           {u"takeoutFood"_s, r.taxTakeoutFood}, {u"gratuity"_s, r.taxGratuity},
-                                           {u"cashRounding"_s, r.cashRoundingCents}});
+             QJsonObject rates{{u"food"_s, qint64(r.foodPpm)}, {u"alcohol"_s, qint64(r.alcoholPpm)},
+                               {u"merchandise"_s, qint64(r.merchandisePpm)}, {u"room"_s, qint64(r.roomPpm)},
+                               {u"takeoutFood"_s, r.taxTakeoutFood}, {u"gratuity"_s, r.taxGratuity},
+                               {u"cashRounding"_s, r.cashRoundingCents}};
+             const QJsonObject rules = taxRulesToJson(r);
+             for (auto it = rules.begin(); it != rules.end(); ++it)
+                 rates.insert(it.key(), it.value());
+             return QJsonValue(rates);
          }()},
     };
 }
@@ -269,6 +311,7 @@ std::optional<Check> checkFromJson(const QJsonObject &o)
         l.unitPrice = money(lo.value(u"unitPrice"));
         l.quantity = std::clamp(lo.value(u"quantity").toInt(1), -9999, 9999);
         l.taxClass = taxClassFromString(ss(lo.value(u"taxClass").toString()));
+        l.taxCode = ss(lo.value(u"taxCode").toString());
         l.qualifier = qualifierFromString(ss(lo.value(u"qualifier").toString()));
         l.printer = ss(lo.value(u"printer").toString());
         l.station = ss(lo.value(u"station").toString());
@@ -351,7 +394,8 @@ std::optional<Check> checkFromJson(const QJsonObject &o)
         rates.roomPpm = fraction(r.value(u"room"), 1'000'000);
         rates.taxTakeoutFood = r.value(u"takeoutFood").toBool(true);
         rates.taxGratuity = r.value(u"gratuity").toBool(false);
-        rates.cashRoundingCents = std::clamp(r.value(u"cashRounding").toInt(0), 0, 100);
+        rates.cashRoundingCents = std::clamp(r.value(u"cashRounding").toInt(0), 0, 1000000);
+        taxRulesFromJson(r, rates);
         c.closedRates = rates;
     }
     c.firedCourse = std::max(1, o.value(u"firedCourse").toInt(1));
@@ -416,6 +460,7 @@ QJsonObject toJson(const MenuItem &m)
         {u"id"_s, qs(m.id)}, {u"name"_s, qs(m.name)}, {u"price"_s, decimalFromCents(m.price.cents())},
         {u"taxClass"_s, qs(toString(m.taxClass))},
     };
+    if (!m.taxCode.empty()) o.insert(u"taxCode"_s, qs(m.taxCode));
     if (!m.family.empty()) o.insert(u"family"_s, qs(m.family));
     if (!m.number.empty()) o.insert(u"number"_s, qs(m.number));
     if (!m.barcodes.empty()) o.insert(u"barcodes"_s, strings(m.barcodes));
@@ -524,6 +569,7 @@ MenuItem menuItemFromJson(const QJsonObject &o)
     m.breakBefore = ss(o.value(u"breakBefore").toString());
     m.price = Money::fromCents(centsFromDecimal(o.value(u"price").toDouble()));
     m.taxClass = taxClassFromString(ss(o.value(u"taxClass").toString(u"food"_s)));
+    m.taxCode = ss(o.value(u"taxCode").toString());
     m.isModifier = o.value(u"modifier").toBool();
     m.printer = ss(o.value(u"printer").toString());
     m.station = ss(o.value(u"station").toString());
@@ -1117,7 +1163,10 @@ QJsonObject toJson(const PosSettings &s)
     return {
         {u"schemaVersion"_s, PosSchemaVersion},
         {u"storeName"_s, qs(s.storeName)}, {u"setupDone"_s, s.setupDone},
-        {u"currencySymbol"_s, qs(s.currencySymbol)},
+        {u"country"_s, qs(s.country)},
+        {u"currencyCode"_s, qs(s.currencyCode)}, {u"currencySymbol"_s, qs(s.currencySymbol)},
+        {u"decimalSeparator"_s, qs(s.decimalSeparator)}, {u"thousandsSeparator"_s, qs(s.thousandsSeparator)},
+        {u"decimalPlaces"_s, s.decimalPlaces},
         {u"customColors"_s, [&s] { QJsonArray a; for (const std::string &c : s.customColors) a.append(qs(c)); return a; }()},
         {u"priceChanges"_s, [&s] {
              QJsonArray a;
@@ -1130,7 +1179,8 @@ QJsonObject toJson(const PosSettings &s)
              {u"food"_s, percentFromPpm(s.tax.foodPpm)}, {u"alcohol"_s, percentFromPpm(s.tax.alcoholPpm)},
              {u"merchandise"_s, percentFromPpm(s.tax.merchandisePpm)}, {u"room"_s, percentFromPpm(s.tax.roomPpm)},
              {u"taxTakeoutFood"_s, s.tax.taxTakeoutFood}, {u"cashRounding"_s, s.tax.cashRoundingCents},
-             {u"taxGratuity"_s, s.tax.taxGratuity},
+             {u"taxGratuity"_s, s.tax.taxGratuity}, {u"rules"_s, taxRulesToJson(s.tax).value(u"rules")},
+             {u"defaultTaxCode"_s, taxRulesToJson(s.tax).value(u"defaultTaxCode")},
              {u"zip"_s, qs(s.storeZip)}, {u"where"_s, qs(s.taxWhere)}, {u"areaAsOf"_s, qs(s.taxAreaAsOf)}}},
         {u"tenders"_s, tenders}, {u"tendersV2"_s, true},
         {u"printers"_s, printers},
@@ -1138,7 +1188,8 @@ QJsonObject toJson(const PosSettings &s)
         {u"receiptFreeChoices"_s, s.receiptFreeChoices},
         {u"soldOutBackNextDay"_s, s.soldOutBackNextDay},
         {u"receiptFooter"_s, qs(s.receiptFooter)},
-        {u"gratuity"_s, QJsonObject{{u"percent"_s, double(s.gratuityBp) / 100.0}, {u"minGuests"_s, s.gratuityMinGuests}}},
+        {u"gratuity"_s, QJsonObject{{u"percent"_s, double(s.gratuityBp) / 100.0}, {u"minGuests"_s, s.gratuityMinGuests},
+                                    {u"voluntary"_s, s.voluntaryGratuity}}},
         {u"terminals"_s, terminals},
         {u"mealPeriods"_s, mealPeriods},
         {u"menuCategories"_s, [&] {
@@ -1414,7 +1465,12 @@ PosSettings settingsFromJson(const QJsonObject &o)
     PosSettings s;
     s.storeName = ss(o.value(u"storeName").toString(qs(s.storeName)));
     s.setupDone = o.value(u"setupDone").toBool(false);
+    s.country = ss(o.value(u"country").toString(qs(s.country)));
+    s.currencyCode = ss(o.value(u"currencyCode").toString(qs(s.currencyCode)));
     s.currencySymbol = ss(o.value(u"currencySymbol").toString(qs(s.currencySymbol)));
+    s.decimalSeparator = ss(o.value(u"decimalSeparator").toString(qs(s.decimalSeparator)));
+    s.thousandsSeparator = ss(o.value(u"thousandsSeparator").toString(qs(s.thousandsSeparator)));
+    s.decimalPlaces = std::clamp(o.value(u"decimalPlaces").toInt(s.decimalPlaces), 0, 2);
     for (const QJsonValue &c : o.value(u"customColors").toArray())
         s.customColors.push_back(ss(c.toString()));
     for (const QJsonValue &v : o.value(u"priceChanges").toArray()) {
@@ -1430,6 +1486,7 @@ PosSettings settingsFromJson(const QJsonObject &o)
     s.tax.taxTakeoutFood = tax.value(u"taxTakeoutFood").toBool(true);
     s.tax.taxGratuity = tax.value(u"taxGratuity").toBool(false);
     s.tax.cashRoundingCents = tax.value(u"cashRounding").toInt(0);
+    taxRulesFromJson(tax, s.tax);
     s.storeZip = ss(tax.value(u"zip").toString());
     s.taxWhere = ss(tax.value(u"where").toString());
     s.taxAreaAsOf = ss(tax.value(u"areaAsOf").toString());
@@ -1440,6 +1497,7 @@ PosSettings settingsFromJson(const QJsonObject &o)
     const QJsonObject gratuity = o.value(u"gratuity").toObject();
     s.gratuityBp = std::llround(gratuity.value(u"percent").toDouble() * 100.0);
     s.gratuityMinGuests = gratuity.value(u"minGuests").toInt(6);
+    s.voluntaryGratuity = gratuity.value(u"voluntary").toBool(false);
     for (const QJsonValue &v : o.value(u"terminals").toArray()) {
         const QJsonObject t = v.toObject();
         // By name: a new setting can't shift the others.

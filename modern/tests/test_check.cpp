@@ -1,7 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "core/check.hh"
+#include "core/country.hh"
 #include "core/employee.hh"
+#include "core/settings.hh"
 
 using namespace vt::core;
 using vt::Money;
@@ -291,4 +293,82 @@ TEST_CASE("Cash rounding: to the nearest 5 cents when paid in cash, cards exact"
     r.cashRoundingCents = 0;
     CHECK(down.totals(r).rounding.cents() == 0);
     CHECK(down.totals(r).balance.cents() == 2);
+}
+
+TEST_CASE("Colombia profile: COP formatting, INC 8% included, IVA, voluntary tip", "[check][tax][colombia]")
+{
+    PosSettings co;
+    applyCountryProfile(co, "CO");
+    CHECK(co.country == "CO");
+    CHECK(co.currencyCode == "COP");
+    CHECK(co.decimalPlaces == 0);
+    CHECK(co.decimalSeparator == ",");
+    CHECK(co.thousandsSeparator == ".");
+    CHECK(co.voluntaryGratuity);
+    CHECK(co.gratuityBp == 1000);
+    CHECK(co.tax.rulesBased());
+    CHECK(moneyText(co, Money::fromCents(1250000)) == "$12.500");
+
+    // $12,500 COP with INC 8 % already included: base + tax = menu price.
+    Check c;
+    c.addItem(item("Menu del dia", 1250000, TaxClass::Food));
+    Totals t = c.totals(co.tax);
+    CHECK(t.items == usd(1250000));
+    CHECK(t.subtotal == usd(1157407));
+    CHECK(t.tax == usd(92593));
+    CHECK(t.total == usd(1250000));
+    REQUIRE(t.taxLines.size() == 1);
+    CHECK(t.taxLines[0].id == "CO_INC8");
+    CHECK(t.taxLines[0].included);
+    CHECK(t.taxLines[0].base == usd(1157407));
+    CHECK(t.taxLines[0].amount == usd(92593));
+
+    // Merchandise defaults to IVA 19 % included; an explicit tax code picks
+    // IVA 5 % or leaves it exempt.
+    Check m;
+    m.addItem(item("Soda", 1190000, TaxClass::Merchandise));
+    t = m.totals(co.tax);
+    CHECK(t.subtotal == usd(1000000));
+    CHECK(t.tax == usd(190000));
+    CHECK(t.taxLines[0].id == "CO_IVA19");
+
+    Check reduced;
+    MenuItem five = item("Packaged bread", 1050000, TaxClass::Merchandise);
+    five.taxCode = "CO_IVA5";
+    reduced.addItem(five);
+    t = reduced.totals(co.tax);
+    CHECK(t.subtotal == usd(1000000));
+    CHECK(t.tax == usd(50000));
+    CHECK(t.taxLines[0].id == "CO_IVA5");
+
+    Check exempt;
+    MenuItem plain = item("Water", 200000, TaxClass::Merchandise);
+    plain.taxCode = "CO_EXEMPT";
+    exempt.addItem(plain);
+    t = exempt.totals(co.tax);
+    CHECK(t.subtotal == usd(200000));
+    CHECK(t.tax.cents() == 0);
+    CHECK(t.taxLines.empty());
+
+    // Voluntary tip is added by the guest/staff, not automatically, and is
+    // never part of the INC base.
+    Check tipped;
+    tipped.addItem(item("Menu del dia", 1250000, TaxClass::Food));
+    tipped.gratuityBp = 1000;
+    t = tipped.totals(co.tax);
+    CHECK(t.tax == usd(92593));                 // same INC as without the tip
+    CHECK(t.gratuity == t.netSales().percent(1000));
+    CHECK(t.total == t.subtotal + t.tax + t.gratuity);
+
+    // The legacy US path is untouched.
+    PosSettings us;
+    applyCountryProfile(us, "US");
+    CHECK_FALSE(us.tax.rulesBased());
+    us.tax.foodPpm = 82500;
+    Check legacy;
+    legacy.addItem(item("Burger", 1000));
+    t = legacy.totals(us.tax);
+    CHECK(t.subtotal == usd(1000));
+    CHECK(t.tax == usd(83));
+    CHECK(t.total == usd(1083));
 }

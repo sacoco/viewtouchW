@@ -2,6 +2,7 @@
 // edited), in the schema format of the page editor's inspector.
 
 #include "app/pos_admin_shared.hh"
+#include "core/country.hh"
 
 #include <QDateTime>
 #include <QHash>
@@ -82,6 +83,14 @@ QVariantList PosService::adminFieldsAll(const QString &panel)
             with(field(u"taxClass"_s, tr("Tax"), u"enum"_s), u"options"_s,
                  options({{"food", "Food"}, {"alcohol", "Alcohol"}, {"merchandise", "Merchandise"},
                           {"room", "Room"}, {"none", "No tax"}})),
+            with(field(u"taxCode"_s, tr("Tax code"), u"enum"_s,
+                       tr("Optional rule for this item. Empty: the country profile's default for its tax class.")),
+                 u"options"_s, [this] {
+                     QVariantList o{{QVariantMap{{u"value"_s, QString()}, {u"text"_s, tr("Default for the tax class")}}}};
+                     for (const TaxRule &rule : s_->settings.tax.rules)
+                         o.append(QVariantMap{{u"value"_s, qs(rule.id)}, {u"text"_s, qs(rule.name)}});
+                     return o;
+                 }()),
             with(field(u"printer"_s, tr("Kitchen ticket goes to"), u"enum"_s), u"options"_s, printers),
             with(field(u"station"_s, tr("Made at (kitchen screen)"), u"enum"_s,
                        tr("The station whose screen shows it (Store Settings -> Kitchen stations). "
@@ -328,6 +337,19 @@ QVariantList PosService::adminFieldsAll(const QString &panel)
         };
     }
     if (panel == u"taxes") {
+        if (s_->settings.country == "CO") {
+            return {
+                with(field(u"food"_s, tr("INC % (food and drinks)"), u"percent"_s),
+                     u"hint"_s, tr("Consumption tax on restaurant sales. Menu prices include it.")),
+                with(field(u"merchandise"_s, tr("IVA % (merchandise)"), u"percent"_s),
+                     u"hint"_s, tr("VAT on packaged goods. Menu prices include it.")),
+                with(field(u"cashRounding"_s, tr("Cash rounding"), u"enum"_s,
+                           tr("Where small coins are gone: checks paid in cash are rounded to the nearest amount. Cards are exact.")),
+                     u"options"_s, options({{"0", "None (to the peso)"}, {"10000", "Nearest 100 pesos"},
+                                            {"50000", "Nearest 500 pesos"}})),
+                field(u"taxTakeoutFood"_s, tr("Tax takeout food"), u"bool"_s),
+            };
+        }
         return {
             // Where the store is: the rate there, from each state's published rates.
             with(field(u"state"_s, tr("The store's state"), u"enum"_s,
@@ -356,6 +378,17 @@ QVariantList PosService::adminFieldsAll(const QString &panel)
     if (panel == u"store") {
         return storeSections({
             field(u"storeName"_s, tr("Store name"), u"string"_s),
+            with(field(u"country"_s, tr("Country"), u"enum"_s,
+                       tr("Sets the currency format, tax profile, tip rules and language. Existing checks keep what they closed with.")),
+                 u"options"_s, [this] {
+                     QVariantList o;
+                     for (const CountryProfile &p : countryProfiles())
+                         o.append(QVariantMap{{u"value"_s, qs(p.code)}, {u"text"_s, qs(p.name)}});
+                     const QString now = qs(s_->settings.country);
+                     if (!now.isEmpty() && std::ranges::none_of(o, [&](const QVariant &x) { return x.toMap()[u"value"_s] == now; }))
+                         o.append(QVariantMap{{u"value"_s, now}, {u"text"_s, now}});
+                     return o;
+                 }()),
             with(field(u"serviceMode"_s, tr("How you serve"), u"enum"_s,
                        tr("Restaurant: tables and logins. Food truck: no login, straight to ordering and paying; "
                           "a manager's PIN opens the Manager screens. Retail: logins, the items first, no tables. "
@@ -385,6 +418,11 @@ QVariantList PosService::adminFieldsAll(const QString &panel)
             with(with(field(u"startPage.host"_s, tr("Hosts start on"), u"page"_s), u"emptyText"_s, tr("(the seating screen)")), u"pages"_s, u"floor"_s),
             with(with(field(u"startPage.manager"_s, tr("Managers start on"), u"page"_s), u"emptyText"_s, tr("(the floor plan)")), u"pages"_s, u"floor"_s),
             field(u"currencySymbol"_s, tr("Currency symbol"), u"string"_s),
+            with(field(u"decimalPlaces"_s, tr("Decimals shown"), u"enum"_s,
+                       tr("0 for Colombian pesos; 2 for dollars and cents.")),
+                 u"options"_s, options({{"0", "None"}, {"1", "One"}, {"2", "Two"}})),
+            field(u"decimalSeparator"_s, tr("Decimal separator"), u"string"_s, tr("Usually . or ,")),
+            field(u"thousandsSeparator"_s, tr("Thousands separator"), u"string"_s, tr("Usually , or .; empty for none")),
             field(u"receiptHeader"_s, tr("Receipt header"), u"text"_s, tr("Address, phone… one per line")),
             field(u"receiptFooter"_s, tr("Receipt footer"), u"text"_s),
             field(u"receiptFreeChoices"_s, tr("Free choices on receipts"), u"bool"_s,
@@ -514,7 +552,7 @@ QVariantList PosService::adminFieldsAll(const QString &panel)
                      QVariantList o = options({{"usd", "US dollar (usd)"}, {"cad", "Canadian dollar (cad)"},
                                                {"mxn", "Mexican peso (mxn)"}, {"eur", "Euro (eur)"},
                                                {"gbp", "British pound (gbp)"}, {"aud", "Australian dollar (aud)"},
-                                               {"nzd", "New Zealand dollar (nzd)"}});
+                                               {"nzd", "New Zealand dollar (nzd)"}, {"cop", "Colombian peso (cop)"}});
                      const QString now = qs(s_->settings.cardCurrency);
                      if (!now.isEmpty() && std::ranges::none_of(o, [&](const QVariant &x) { return x.toMap()[u"value"_s] == now; }))
                          o.append(QVariantMap{{u"value"_s, now}, {u"text"_s, now}});
@@ -733,6 +771,8 @@ QVariantList PosService::adminFieldsAll(const QString &panel)
                              tr("+ Add a bill or coin"), {column(tr("Worth"), "money", 140)},
                              uR"(^\s*\D?\s*([\d.]+))"_s, u"%1"_s),
                       u"split"_s, u"\\s*,\\s*"_s), u"join"_s, u", "_s),
+            field(u"gratuityVoluntary"_s, tr("Suggested tip is voluntary"), u"bool"_s,
+                  tr("On: the rate is shown as a suggestion and never added automatically or taxed (Colombia).")),
             field(u"gratuityPercent"_s, tr("Party gratuity %"), u"percent"_s, tr("Added to large tables. 0 = off.")),
             with(with(field(u"gratuityMinGuests"_s, tr("…for tables of at least"), u"int"_s), u"min"_s, 1), u"max"_s, 99),
             // About: read only. "screen.*" is filled in by each screen (its own build).

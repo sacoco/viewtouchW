@@ -807,9 +807,7 @@ bool PosService::fail(const QString &message)
 
 QString PosService::format(Money amount) const
 {
-    const QString s = qs(amount.toString());
-    return s.startsWith(u'-') ? u"-"_s + qs(s_->settings.currencySymbol) + s.mid(1)
-                              : qs(s_->settings.currencySymbol) + s;
+    return qs(moneyText(s_->settings, amount));
 }
 
 void PosService::changed(Check &check)
@@ -1249,7 +1247,7 @@ bool PosService::startCheck(CheckType type)
         // A practice check leaves the real table free.
         c.label = ss(c.training ? tr("%1 (practice)").arg(pendingTable_) : pendingTable_);
         c.guests = entryGuests();
-        if (s_->settings.gratuityBp > 0 && c.guests >= s_->settings.gratuityMinGuests) {
+        if (s_->settings.gratuityBp > 0 && !s_->settings.voluntaryGratuity && c.guests >= s_->settings.gratuityMinGuests) {
             c.gratuityBp = s_->settings.gratuityBp;
             c.autoGratuity = true;
         }
@@ -2557,19 +2555,25 @@ QVariantMap PosService::totals() const
     if (const std::int64_t bp = surchargeBp(); bp > 0 && t.balance.cents() > 0)
         prices.insert(u"surchargeNotice"_s, surchargeNotice());
     QVariantList taxLines;
-    for (const auto &[cls, amount] : t.taxByClass) {
-        QString name;
-        switch (cls) {
-        case TaxClass::Food: name = tr("Food tax"); break;
-        case TaxClass::Alcohol: name = tr("Alcohol tax"); break;
-        case TaxClass::Merchandise: name = tr("Merchandise tax"); break;
-        case TaxClass::Room: name = tr("Room tax"); break;
-        case TaxClass::None: name = tr("Tax"); break;
+    if (!t.taxLines.empty()) {
+        for (const TaxLine &line : t.taxLines)
+            taxLines.append(QVariantMap{{u"name"_s, qs(line.name)}, {u"amount"_s, format(line.amount)}});
+    } else {
+        for (const auto &[cls, amount] : t.taxByClass) {
+            QString name;
+            switch (cls) {
+            case TaxClass::Food: name = tr("Food tax"); break;
+            case TaxClass::Alcohol: name = tr("Alcohol tax"); break;
+            case TaxClass::Merchandise: name = tr("Merchandise tax"); break;
+            case TaxClass::Room: name = tr("Room tax"); break;
+            case TaxClass::None: name = tr("Tax"); break;
+            }
+            taxLines.append(QVariantMap{{u"name"_s, name}, {u"amount"_s, format(amount)}});
         }
-        taxLines.append(QVariantMap{{u"name"_s, name}, {u"amount"_s, format(amount)}});
     }
+    const Money shownItems = t.taxLines.empty() ? t.items : t.subtotal + t.discounts;
     QVariantMap out{
-        {u"items"_s, format(t.items)}, {u"discounts"_s, format(-t.discounts)},
+        {u"items"_s, format(shownItems)}, {u"discounts"_s, format(-t.discounts)},
         {u"hasDiscount"_s, t.discounts.cents() > 0},
         {u"subtotal"_s, format(t.subtotal)}, {u"tax"_s, format(t.tax)}, {u"taxLines"_s, taxLines},
         {u"total"_s, format(t.total)}, {u"paid"_s, format(t.paid)},

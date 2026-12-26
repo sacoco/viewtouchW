@@ -172,7 +172,13 @@ struct PosSettings {
     // A restaurant at the counter: quick orders called by their number too
     // (#1, #2... each day), shown on the Now Serving board, the Orders page.
     bool orderNumbers = false;
+    std::string country = "US";
+    std::string currencyCode = "USD";
     std::string currencySymbol = "$";
+    // How prices are shown to people (storage/JSON stays exact decimal with '.').
+    std::string decimalSeparator = ".";
+    std::string thousandsSeparator;
+    int decimalPlaces = 2;
     // Colors the store mixed itself (custom colors), the newest first.
     std::vector<std::string> customColors;
     // Price changes set for later (Prices… → Later): at `at` (epoch ms) the
@@ -204,8 +210,11 @@ struct PosSettings {
     bool soldOutBackNextDay = true;
     std::string receiptFooter;
     // Auto-gratuity: added to dine-in checks with at least this many guests.
+    // When voluntaryGratuity is on (Colombia), the rate is only a suggestion:
+    // it is never added automatically and never taxed.
     std::int64_t gratuityBp = 0;   // 0 = off; 1800 = 18%
     int gratuityMinGuests = 6;
+    bool voluntaryGratuity = false;
     std::vector<TerminalConfig> terminals;
     // This store's server, as terminals know it (found again after an
     // address change). Made once, on first start.
@@ -746,5 +755,11 @@ struct MinimumWage {
 };
 inline constexpr const char *kMinimumWagesAsOf = "2026-09-30";
 const MinimumWage &minimumWageFor(const std::string &state);   // federal ($7.25, $2.13) when not chosen
+
+// Store's currency presentation (symbol, separators, visible decimals).
+inline std::string moneyText(const PosSettings &s, Money m)
+{
+    return formatMoney(m, s.currencySymbol, s.decimalSeparator, s.thousandsSeparator, s.decimalPlaces);
+}
 
 } // namespace vt::core

@@ -31,6 +31,7 @@ struct MenuItem {
     std::string family;      // reporting group: burgers, drinks, sides...
     Money price;
     TaxClass taxClass = TaxClass::Food;
+    std::string taxCode;     // explicit TaxRule id; empty: the profile's default for taxClass
     bool isModifier = false;
     std::string printer;     // kitchen routing target (used by printing, M4)
     // The kitchen station that makes it (a PosSettings::stations id: grill,

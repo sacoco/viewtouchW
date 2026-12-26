@@ -88,14 +88,27 @@ QVariantList PosService::adminRecords(const QString &panel)
         }
     } else if (panel == u"taxes") {
         const TaxRates &t = s_->settings.tax;
-        add({{u"state"_s, qs(s_->settings.laborState)}, {u"zip"_s, qs(s_->settings.storeZip)},
-             {u"taxWhere"_s, qs(s_->settings.taxWhere)}, {u"suggested"_s, taxAreaText(taxHere())},
-             {u"useSuggested"_s, false},
-             {u"food"_s, percentFromPpm(t.foodPpm)}, {u"alcohol"_s, percentFromPpm(t.alcoholPpm)},
-             {u"merchandise"_s, percentFromPpm(t.merchandisePpm)}, {u"room"_s, percentFromPpm(t.roomPpm)},
-             {u"taxTakeoutFood"_s, t.taxTakeoutFood}, {u"cashRounding"_s, QString::number(t.cashRoundingCents)},
-             {u"taxGratuity"_s, t.taxGratuity}},
-            tr("Tax rates"), QString());
+        if (s_->settings.country == "CO") {
+            const auto rate = [&](const char *id) {
+                const TaxRule *r = t.rule(id);
+                const std::int64_t ppm = r ? r->ratePpm : (std::string(id) == "CO_INC8" ? t.foodPpm
+                                                          : std::string(id) == "CO_IVA19" ? t.merchandisePpm : 0);
+                return percentFromPpm(ppm);
+            };
+            add({{u"food"_s, rate("CO_INC8")}, {u"merchandise"_s, rate("CO_IVA19")},
+                 {u"cashRounding"_s, QString::number(t.cashRoundingCents)},
+                 {u"taxTakeoutFood"_s, t.taxTakeoutFood}},
+                tr("Tax rates"), QString());
+        } else {
+            add({{u"state"_s, qs(s_->settings.laborState)}, {u"zip"_s, qs(s_->settings.storeZip)},
+                 {u"taxWhere"_s, qs(s_->settings.taxWhere)}, {u"suggested"_s, taxAreaText(taxHere())},
+                 {u"useSuggested"_s, false},
+                 {u"food"_s, percentFromPpm(t.foodPpm)}, {u"alcohol"_s, percentFromPpm(t.alcoholPpm)},
+                 {u"merchandise"_s, percentFromPpm(t.merchandisePpm)}, {u"room"_s, percentFromPpm(t.roomPpm)},
+                 {u"taxTakeoutFood"_s, t.taxTakeoutFood}, {u"cashRounding"_s, QString::number(t.cashRoundingCents)},
+                 {u"taxGratuity"_s, t.taxGratuity}},
+                tr("Tax rates"), QString());
+        }
     } else if (panel == u"store") {
         // The tip pool, one job a line ("busser 50"), in the jobs' usual order.
         const QString tipPool = [&] {
@@ -106,12 +119,16 @@ QVariantList PosService::adminRecords(const QString &panel)
             return l.join(u'\n');
         }();
         add({{u"storeName"_s, qs(s_->settings.storeName)}, {u"serviceMode"_s, qs(s_->settings.serviceMode)},
+             {u"country"_s, qs(s_->settings.country)}, {u"currencyCode"_s, qs(s_->settings.currencyCode)},
              {u"truckNoLogin"_s, s_->settings.truckNoLogin}, {u"truckNeedsName"_s, s_->settings.truckNeedsName}, {u"truckSendNew"_s, s_->settings.truckSendNew}, {u"orderNumbers"_s, s_->settings.orderNumbers}, {u"language"_s, qs(s_->settings.language)}, {u"currencySymbol"_s, qs(s_->settings.currencySymbol)},
+             {u"decimalSeparator"_s, qs(s_->settings.decimalSeparator)}, {u"thousandsSeparator"_s, qs(s_->settings.thousandsSeparator)},
+             {u"decimalPlaces"_s, QString::number(s_->settings.decimalPlaces)},
              {u"receiptHeader"_s, qs(s_->settings.receiptHeader)}, {u"receiptFooter"_s, qs(s_->settings.receiptFooter)},
              {u"receiptFreeChoices"_s, s_->settings.receiptFreeChoices},
              {u"soldOutBackNextDay"_s, s_->settings.soldOutBackNextDay},
              {u"gratuityPercent"_s, double(s_->settings.gratuityBp) / 100.0},
              {u"gratuityMinGuests"_s, s_->settings.gratuityMinGuests},
+             {u"gratuityVoluntary"_s, s_->settings.voluntaryGratuity},
              {u"cashMode"_s, qs(toString(s_->settings.cashMode))},
              {u"terminalsHaveDrawer"_s, s_->settings.terminalsHaveDrawer},
              {u"checkoutNeedsClosedChecks"_s, s_->settings.checkoutNeedsClosedChecks},
@@ -333,7 +350,7 @@ QVariantMap PosService::adminNewRecord(const QString &panel)
         return {};
     if (panel == u"menu")
         return {{u"id"_s, QString()}, {u"name"_s, QString()}, {u"price"_s, 0.0}, {u"family"_s, QString()},
-                {u"taxClass"_s, u"food"_s}, {u"printer"_s, u"kitchen"_s}, {u"station"_s, QString()}, {u"byWeight"_s, false}, {u"weightUnit"_s, u"lb"_s}, {u"substitute"_s, false}, {u"substitutePrice"_s, 0.0}, {u"ticketCapacity"_s, 0}, {u"eventAt"_s, QString()}, {u"modifier"_s, false}, {u"available"_s, true},
+                {u"taxClass"_s, u"food"_s}, {u"taxCode"_s, QString()}, {u"printer"_s, u"kitchen"_s}, {u"station"_s, QString()}, {u"byWeight"_s, false}, {u"weightUnit"_s, u"lb"_s}, {u"substitute"_s, false}, {u"substitutePrice"_s, 0.0}, {u"ticketCapacity"_s, 0}, {u"eventAt"_s, QString()}, {u"modifier"_s, false}, {u"available"_s, true},
                 {u"modifierGroups"_s, QString()}, {u"periodPrices"_s, QString()}, {u"recipe"_s, QString()},
                 {u"kitchenName"_s, QString()}, {u"kitchenColor"_s, QString()}, {u"idCheck"_s, QString()}, {u"kitchenHide"_s, false},
                 {u"kioskHide"_s, false}, {u"description"_s, QString()}, {u"image"_s, QString()},
@@ -420,6 +437,8 @@ QVariantMap PosService::menuRecord(const MenuItem &m) const
     }
     r.insert(u"modifier"_s, m.isModifier);
     r.insert(u"available"_s, m.available);
+    if (!r.contains(u"taxCode"_s))
+        r.insert(u"taxCode"_s, QString());
     return r;
 }
 

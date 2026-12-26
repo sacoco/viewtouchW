@@ -107,6 +107,8 @@ QVariantMap PosService::setupInfo() const
     const bool canStartOver = unsold && !s_->settings.setupDone && bool(s_->requestFactoryReset);
     return {{u"canStartOver"_s, canStartOver}, {u"printers"_s, printers}, {u"backup"_s, backup}, {u"ready"_s, ready}, {u"left"_s, left},
             {u"done"_s, s_->settings.setupDone}, {u"storeName"_s, qs(s_->settings.storeName)},
+            {u"country"_s, qs(s_->settings.country)},
+            {u"currencySymbol"_s, qs(s_->settings.currencySymbol)},
             {u"receiptHeader"_s, qs(s_->settings.receiptHeader)}, {u"logo"_s, qs(s_->settings.displayLogo)},
             {u"receiptLogo"_s, s_->settings.receiptLogo}, {u"foodTax"_s, pct(s_->settings.tax.foodPpm)},
             {u"alcoholTax"_s, pct(s_->settings.tax.alcoholPpm)}, {u"families"_s, families}, {u"items"_s, items},
@@ -124,7 +126,8 @@ QVariantMap withChanges(QVariantMap record, const QVariantMap &changes)
 }
 } // namespace
 
-bool PosService::setupStore(const QString &name, const QString &receiptLines, const QString &serviceMode)
+bool PosService::setupStore(const QString &name, const QString &receiptLines, const QString &serviceMode,
+                            const QString &country)
 {
     if (!require(perm::Manager, tr("Setting up the store")))
         return false;
@@ -132,6 +135,8 @@ bool PosService::setupStore(const QString &name, const QString &receiptLines, co
         return fail(tr("Type the store's name."));
     const QVariantMap store = adminRecords(u"store"_s).value(0).toMap();
     QVariantMap changes{{u"storeName"_s, name.trimmed()}, {u"receiptHeader"_s, receiptLines}};
+    if (!country.isEmpty())
+        changes.insert(u"country"_s, country);
     if (!serviceMode.isEmpty())   // "restaurant", "foodTruck" or "retail"
         changes.insert(u"serviceMode"_s, serviceMode);
     return adminSave(u"store"_s, 0, withChanges(store, changes));

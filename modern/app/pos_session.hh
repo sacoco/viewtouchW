@@ -678,9 +678,10 @@ public:
     Q_INVOKABLE void removeSection(const QString &name) { invoke(QStringLiteral("removeSection"), {name}); }
     // The setup guide's steps.
     Q_INVOKABLE void startWithStarter(const QString &set) { invoke(QStringLiteral("startWithStarter"), {set}); }
-    Q_INVOKABLE void setupStore(const QString &name, const QString &lines, const QString &serviceMode = QString())
+    Q_INVOKABLE void setupStore(const QString &name, const QString &lines, const QString &serviceMode = QString(),
+                                const QString &country = QString())
     {
-        invoke(QStringLiteral("setupStore"), {name, lines, serviceMode});
+        invoke(QStringLiteral("setupStore"), {name, lines, serviceMode, country});
     }
     Q_INVOKABLE void setupLogo(const QString &ref, bool onReceipts) { invoke(QStringLiteral("setupLogo"), {ref, onReceipts}); }
     Q_INVOKABLE void setupTaxes(double food, double alcohol) { invoke(QStringLiteral("setupTaxes"), {food, alcohol}); }

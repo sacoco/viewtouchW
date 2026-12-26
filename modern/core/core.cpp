@@ -292,6 +292,7 @@ OrderLine &Check::addItem(const MenuItem &item, Qualifier q)
     l.name = item.name;
     l.unitPrice = item.price;
     l.taxClass = item.taxClass;
+    l.taxCode = item.taxCode;
     l.qualifier = q;
     l.printer = item.printer;
     l.station = item.station;
@@ -518,6 +519,7 @@ Totals Check::totals(const TaxRates &now) const
     Totals t;
 
     std::map<TaxClass, Money> byClass;
+    std::map<TaxClass, std::map<std::string, Money>> byClassCode;   // rules mode: gross by class + tax code
     Money discountable, staffDiscountable;   // what percent discounts and staff meals apply to
     // The same, by tax class: a percent off falls only on the lines it took
     // something off (an alcohol line that can't be discounted keeps its tax).
@@ -541,8 +543,18 @@ Totals Check::totals(const TaxRates &now) const
             if (l.taxClass != TaxClass::None)
                 staffDiscountableByClass[l.taxClass] += lt;
         }
-        if (l.taxClass != TaxClass::None)
+        if (l.taxClass != TaxClass::None) {
             byClass[l.taxClass] += lt;
+            if (rates.rulesBased()) {
+                std::string code = l.taxCode;
+                if (code.empty()) {
+                    const auto it = rates.defaultTaxCode.find(l.taxClass);
+                    if (it != rates.defaultTaxCode.end())
+                        code = it->second;
+                }
+                byClassCode[l.taxClass][code] += lt;
+            }
+        }
         if (l.taxClass != TaxClass::None && !l.isReturn())
             goodsByClass[l.taxClass] += lt;
     }
@@ -597,22 +609,76 @@ Totals Check::totals(const TaxRates &now) const
         for (auto &[cls, share] : discountShare)
             share = shrink(share);
     }
-    t.subtotal = t.items - t.discounts;
-
-    for (const auto &[cls, amount] : byClass) {
-        if (!taxExempt.empty())
-            break;   // an exemption certificate: no tax
-        if (cls == TaxClass::Food && type == CheckType::Takeout && !rates.taxTakeoutFood)
-            continue;
-        const Money net = amount - discountShare[cls];
-        // Items coming back (a return) give their tax back too.
-        const Money tax = net.cents() > 0 ? net.ppm(rates.ratePpm(cls))
-                        : net.cents() < 0 && hasReturns() ? -(-net).ppm(rates.ratePpm(cls)) : Money();
-        if (net.cents() > 0 && rates.ratePpm(cls) > 0)
-            t.taxableByClass[cls] = net;
-        if (tax.cents() != 0)
-            t.taxByClass[cls] = tax;
-        t.tax += tax;
+    if (!rates.rulesBased()) {
+        t.subtotal = t.items - t.discounts;
+        for (const auto &[cls, amount] : byClass) {
+            if (!taxExempt.empty())
+                break;   // an exemption certificate: no tax
+            if (cls == TaxClass::Food && type == CheckType::Takeout && !rates.taxTakeoutFood)
+                continue;
+            const Money net = amount - discountShare[cls];
+            // Items coming back (a return) give their tax back too.
+            const Money tax = net.cents() > 0 ? net.ppm(rates.ratePpm(cls))
+                            : net.cents() < 0 && hasReturns() ? -(-net).ppm(rates.ratePpm(cls)) : Money();
+            if (net.cents() > 0 && rates.ratePpm(cls) > 0)
+                t.taxableByClass[cls] = net;
+            if (tax.cents() != 0)
+                t.taxByClass[cls] = tax;
+            t.tax += tax;
+        }
+    } else {
+        // Rules-based country profile (Colombia): each tax code has its own
+        // rate and whether the menu price already includes it. Included taxes
+        // are extracted from the price; the check's subtotal is the net base.
+        Money includedTax;
+        for (const auto &[cls, codes] : byClassCode) {
+            if (!taxExempt.empty())
+                break;
+            if (cls == TaxClass::Food && type == CheckType::Takeout && !rates.taxTakeoutFood)
+                continue;
+            const Money classGross = byClass.at(cls);
+            const Money classNet = classGross - discountShare[cls];
+            Money allocated;
+            for (auto it = codes.begin(); it != codes.end(); ++it) {
+                const std::string &code = it->first;
+                const Money gross = it->second;
+                const bool last = std::next(it) == codes.end();
+                const Money net = last ? classNet - allocated
+                                       : classGross.cents() != 0 ? classNet.scaled(gross.cents(), classGross.cents())
+                                                                 : Money();
+                allocated += net;
+                const TaxRule *rule = rates.rule(code);
+                if (!rule || rule->ratePpm == 0)
+                    continue;
+                Money base = net;
+                Money tax;
+                if (rule->included) {
+                    base = net.cents() != 0 ? net.scaled(1'000'000, 1'000'000 + rule->ratePpm) : Money();
+                    tax = net - base;   // exact: base + tax = net
+                } else if (net.cents() > 0) {
+                    tax = net.ppm(rule->ratePpm);
+                } else if (net.cents() < 0 && hasReturns()) {
+                    tax = -(-net).ppm(rule->ratePpm);
+                }
+                if (base.cents() > 0)
+                    t.taxableByClass[cls] += base;
+                if (tax.cents() != 0) {
+                    t.tax += tax;
+                    t.taxByClass[cls] += tax;
+                    if (rule->included)
+                        includedTax += tax;
+                    auto lineIt = std::find_if(t.taxLines.begin(), t.taxLines.end(),
+                                               [&](const TaxLine &l) { return l.id == rule->id; });
+                    if (lineIt == t.taxLines.end()) {
+                        t.taxLines.push_back({rule->id, rule->name, rule->kind, rule->ratePpm, base, tax, rule->included});
+                    } else {
+                        lineIt->base += base;
+                        lineIt->amount += tax;
+                    }
+                }
+            }
+        }
+        t.subtotal = (t.items - t.discounts) - includedTax;
     }
 
     // Gratuity: on the (discounted) subtotal, not taxed, added after tax.

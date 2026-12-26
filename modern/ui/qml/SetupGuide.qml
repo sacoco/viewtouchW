@@ -40,6 +40,8 @@ Rectangle {
     property string alcoholTax: ""
     property string zip: ""
     property string serviceMode: "restaurant"
+    property string country: "US"
+    readonly property var countries: [["US", qsTr("United States")], ["CO", qsTr("Colombia")]]
     // A sample to start over with ("restaurant:sushi"; "": none), and those for how it serves.
     property string sample: ""
     readonly property var samples: g.pos ? ((g.pos.starterSets().find(k => k.kind === g.serviceMode) ?? {}).packs ?? []) : []
@@ -54,6 +56,7 @@ Rectangle {
         alcoholTax = String(info.alcoholTax ?? "")
         zip = info.zip ?? ""
         serviceMode = info.serviceMode || "restaurant"
+        country = info.country || "US"
         if (ready.some(r => r.id === "name" && r.done))
             step = steps.length - 1
     }
@@ -66,13 +69,17 @@ Rectangle {
                 g.foodTax = String(g.info.foodTax ?? "")
                 g.alcoholTax = String(g.info.alcoholTax ?? "")
             }
+            if ((g.info.country ?? "") === g.country) {
+                g.foodTax = String(g.info.foodTax ?? g.foodTax)
+                g.alcoholTax = String(g.info.alcoholTax ?? g.alcoholTax)
+            }
         }
     }
 
     function next() {
         // Each step keeps what it set before moving on.
         switch (current) {
-        case "store": pos.setupStore(storeName, receiptLines, serviceMode); break
+        case "store": pos.setupStore(storeName, receiptLines, serviceMode, country); break
         case "logo": if (logoRef !== "") pos.setupLogo(logoRef, receiptLogo); break
         case "taxes": pos.setupTaxes(Number(foodTax) || 0, Number(alcoholTax) || 0); break
         case "done":
@@ -195,6 +202,24 @@ Rectangle {
                         font.pixelSize: Ui.px(18)
                         text: g.receiptLines
                         onTextChanged: g.receiptLines = text
+                    }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("Where is the store?"); color: "white"; font.pixelSize: Ui.px(18); font.bold: true; Layout.topMargin: 10 }
+                    Flow {
+                        objectName: "setupCountry"
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Repeater {
+                            model: g.countries
+                            delegate: PosButton {
+                                required property var modelData
+                                objectName: "setupCountry-" + modelData[0]
+                                implicitHeight: 52
+                                font.pixelSize: Ui.px(16)
+                                text: modelData[1]
+                                highlighted: g.country === modelData[0]
+                                onClicked: g.country = modelData[0]
+                            }
+                        }
                     }
                     // How it serves: a food truck's shift logs in once, straight to ordering.
                     Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("How do you serve?"); color: "white"; font.pixelSize: Ui.px(18); font.bold: true; Layout.topMargin: 10 }
@@ -412,8 +437,9 @@ Rectangle {
                 // Taxes
                 ColumnLayout {
                     spacing: 8
-                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("The store's ZIP code"); color: "white"; font.pixelSize: Ui.px(18); font.bold: true }
+                    Label { textFormat: Text.PlainText; visible: g.country !== "CO"; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("The store's ZIP code"); color: "white"; font.pixelSize: Ui.px(18); font.bold: true }
                     RowLayout {
+                        visible: g.country !== "CO"
                         spacing: 10
                         TextField {
                             objectName: "setupZip"
@@ -441,7 +467,7 @@ Rectangle {
                         font.pixelSize: Ui.px(15)
                         text: g.info.zip === g.zip.slice(0, 5) ? (g.info.taxArea ?? "") : ""
                     }
-                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("Sales tax on food (%)"); color: "white"; font.pixelSize: Ui.px(18); font.bold: true; Layout.topMargin: 10 }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: g.country === "CO" ? qsTr("INC % (food and drinks)") : qsTr("Sales tax on food (%)"); color: "white"; font.pixelSize: Ui.px(18); font.bold: true; Layout.topMargin: 10 }
                     TextField {
                         objectName: "setupFood"
                         Layout.preferredWidth: 220
@@ -451,9 +477,10 @@ Rectangle {
                         text: g.foodTax
                         onTextEdited: g.foodTax = text
                     }
-                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("Sales tax on alcohol (%)"); color: "white"; font.pixelSize: Ui.px(18); font.bold: true; Layout.topMargin: 10 }
+                    Label { textFormat: Text.PlainText; visible: g.country !== "CO"; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: qsTr("Sales tax on alcohol (%)"); color: "white"; font.pixelSize: Ui.px(18); font.bold: true; Layout.topMargin: 10 }
                     TextField {
                         objectName: "setupAlcohol"
+                        visible: g.country !== "CO"
                         Layout.preferredWidth: 220
                         font.pixelSize: Ui.px(22)
                         inputMethodHints: Qt.ImhDecimalNumbersOnly
@@ -468,7 +495,9 @@ Rectangle {
                         wrapMode: Text.WordWrap
                         color: Ui.textSoft
                         font.pixelSize: Ui.px(16)
-                        text: qsTr("The ZIP code fills these in from the state's published rates; change them if your accountant says so. Other tax rates and cash rounding: Manager -> Taxes.")
+                        text: g.country === "CO"
+                              ? qsTr("Colombia: menu prices include INC on food and drinks and IVA on merchandise. The voluntary tip is a suggestion and is never added automatically.")
+                              : qsTr("The ZIP code fills these in from the state's published rates; change them if your accountant says so. Other tax rates and cash rounding: Manager -> Taxes.")
                     }
                     Item { Layout.fillHeight: true }
                 }

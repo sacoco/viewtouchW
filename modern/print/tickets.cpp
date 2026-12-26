@@ -91,8 +91,7 @@ std::string TicketContext::tr(const std::string &english, std::initializer_list<
 
 std::string TicketContext::money(Money m) const
 {
-    const std::string s = m.toString();
-    return s.front() == '-' ? "-" + settings.currencySymbol + s.substr(1) : settings.currencySymbol + s;
+    return moneyText(settings, m);
 }
 
 std::shared_ptr<const Raster> signatureRaster(const std::string &strokes)
@@ -197,13 +196,17 @@ Document receipt(const Check &check, const TicketContext &ctx)
         }
     }
     d.rule();
-    d.columns(ctx.tr("Subtotal"), ctx.money(t.items));
+    d.columns(ctx.tr("Subtotal"), ctx.money(t.taxLines.empty() ? t.items : t.subtotal + t.discounts));
     for (const Payment &p : check.payments) {
         if (p.kind == TenderKind::Discount)   // what it really took off (fixed amounts, staff meals, gift cards aside)
             d.columns(p.tenderName, ctx.money(-(t.discountOf.contains(p.id) ? t.discountOf.at(p.id) : Money())));
     }
-    for (const auto &[cls, amount] : t.taxByClass)
-        d.columns(taxName(cls, ctx), ctx.money(amount));
+    for (const TaxLine &line : t.taxLines)
+        d.columns(ctx.tr(line.name), ctx.money(line.amount));
+    if (t.taxLines.empty()) {
+        for (const auto &[cls, amount] : t.taxByClass)
+            d.columns(taxName(cls, ctx), ctx.money(amount));
+    }
     if (!check.taxExempt.empty())
         d.text(ctx.tr("Tax exempt: %1", {check.taxExempt}));
     if (t.gratuity.cents() != 0) {
@@ -328,9 +331,13 @@ Document orderSlip(const Check &check, bool sent, const TicketContext &ctx)
         }
     }
     d.rule();
-    d.columns(ctx.tr("Subtotal"), ctx.money(t.items));
-    for (const auto &[cls, amount] : t.taxByClass)
-        d.columns(taxName(cls, ctx), ctx.money(amount));
+    d.columns(ctx.tr("Subtotal"), ctx.money(t.taxLines.empty() ? t.items : t.subtotal + t.discounts));
+    for (const TaxLine &line : t.taxLines)
+        d.columns(ctx.tr(line.name), ctx.money(line.amount));
+    if (t.taxLines.empty()) {
+        for (const auto &[cls, amount] : t.taxByClass)
+            d.columns(taxName(cls, ctx), ctx.money(amount));
+    }
     if (!check.taxExempt.empty())
         d.text(ctx.tr("Tax exempt: %1", {check.taxExempt}));
     d.columns(upper(ctx.tr("Total")), ctx.money(t.total), true, true);

@@ -180,7 +180,8 @@ const QHash<QString, PosService::Command> &PosService::commandTable()
         {u"removeStoreImage"_s, [](PosService &p, const QVariantList &a) { return QVariant(p.removeStoreImage(a.value(0).toString())); }},
         {u"setupStore"_s, [](PosService &p, const QVariantList &a) {
              return QVariant(p.setupStore(a.value(0).toString(), a.value(1).toString(),
-                                          a.size() > 2 ? a.value(2).toString() : QString())); }},
+                                          a.size() > 2 ? a.value(2).toString() : QString(),
+                                          a.size() > 3 ? a.value(3).toString() : QString())); }},
         {u"vtaiMenuFromText"_s, [](PosService &p, const QVariantList &a) { return QVariant(p.vtaiMenuFromText(a.value(0).toString())); }},
         {u"vtaiMenuFromFile"_s, [](PosService &p, const QVariantList &a) { return QVariant(p.vtaiMenuFromFile(a.value(0).toString())); }},
         {u"vtaiAsk"_s, [](PosService &p, const QVariantList &a) { return QVariant(p.vtaiAsk(a.value(0).toString())); }},

@@ -140,7 +140,7 @@ inline QVariantList storeSections(const QVariantList &fields)
         std::initializer_list<const char *> paths;
     };
     const Section sections[] = {
-        {"store", PosService::tr("The store"), {"storeName", "language", "currencySymbol", "displayLogo"}},
+        {"store", PosService::tr("The store"), {"storeName", "country", "language", "currencySymbol", "decimalPlaces", "decimalSeparator", "thousandsSeparator", "displayLogo"}},
         {"service", PosService::tr("How you serve"), {"serviceMode", "truckNoLogin", "truckNeedsName", "orderNumbers", "truckSendNew", "prepLowAt", "rushNoReceipt", "menuBoardOrders", "returnDays", "cashierReturns"}},
         {"receipts", PosService::tr("Receipts"), {"receiptHeader", "receiptFooter", "receiptLogo", "receiptFreeChoices", "receiptBarcode"}},
         {"startPages", PosService::tr("Start pages"),
@@ -151,7 +151,7 @@ inline QVariantList storeSections(const QVariantList &fields)
         {"hours", PosService::tr("Staff hours"),
          {"laborState", "paidBreaks", "overtimeDailyHours", "doubleTimeDailyHours", "seventhDayRule", "overtimeWeeklyHours", "mealBreakAfterHours", "restBreakEveryHours", "scheduleNoticeDays", "restBetweenShiftsHours", "giftCardCashBelow", "tipAllocation", "weekStartsOn", "scheduleRequired", "clockInEarlyMinutes", "checksPerServerHour"}},
         {"tips", PosService::tr("Tips"),
-         {"tipPercents", "gratuityPercent", "gratuityMinGuests", "declareCashTips", "tipOuts", "tipPool"}},
+         {"tipPercents", "gratuityPercent", "gratuityMinGuests", "gratuityVoluntary", "declareCashTips", "tipOuts", "tipPool"}},
         {"menu", PosService::tr("Menu and prices"), {"extraPercent", "extraCharge", "soldOutBackNextDay"}},
         {"stock", PosService::tr("Inventory"), {"targetFoodCostPercent", "stockCountShowsExpected", "wasteReasons", "labelPrinter"}},
         {"kitchen", PosService::tr("Kitchen"), {"kitchenStations", "kitchenWarnMinutes", "kitchenLateMinutes", "kitchenSounds", "foodReadyNotice", "expoSkips", "laterLeadMinutes"}},

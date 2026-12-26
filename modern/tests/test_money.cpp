@@ -35,6 +35,17 @@ TEST_CASE("Money formats as decimal string", "[money]")
     CHECK(Money::fromCents(100000).toString() == "1000.00");
 }
 
+TEST_CASE("Money formats for people with chosen separators and decimals", "[money]")
+{
+    const Money cop = Money::fromCents(123456);   // 1,234.56 in cents; COP shows whole pesos
+    CHECK(cop.format(".", ",", 2) == "1,234.56");
+    CHECK(cop.format(",", ".", 2) == "1.234,56");
+    CHECK(cop.format(".", ".", 0) == "1.235");
+    CHECK(Money::fromCents(1250000).format(".", ".", 0) == "12.500");   // $12,500 COP
+    CHECK(Money::fromCents(-5).format(".", "", 2) == "-0.05");
+    CHECK(vt::formatMoney(Money::fromCents(1250000), "$", ".", ".", 0) == "$12.500");
+}
+
 TEST_CASE("Money: a percent of an absurd amount is held to what fits, never undefined", "[money]")
 {
     // 9.2e18 cents times 15.25% overflowed 64 bits in the middle (a damaged record).

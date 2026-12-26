@@ -41,6 +41,7 @@ struct OrderLine {
     Money unitPrice;
     int quantity = 1;
     TaxClass taxClass = TaxClass::Food;
+    std::string taxCode;         // explicit TaxRule id; empty: profile default for taxClass
     Qualifier qualifier = Qualifier::None;
     std::vector<Modifier> modifiers;
     std::string printer;
@@ -234,15 +235,27 @@ CheckStatus checkStatusFromString(const std::string &s);
 std::string toString(TenderKind k);
 TenderKind tenderKindFromString(const std::string &s);
 
+struct TaxLine {
+    std::string id;
+    std::string name;
+    std::string kind;
+    std::int64_t ratePpm = 0;
+    Money base;          // taxable base (net of included tax)
+    Money amount;        // tax amount
+    bool included = false;
+    bool operator==(const TaxLine &) const = default;
+};
+
 struct Totals {
     Money items;         // all non-voided lines (gift cards sold too)
     Money giftCardsSold; // the part of `items` that is gift cards sold or reloaded: owed to the guest, not a sale
     Money discounts;     // positive amount taken off
     std::map<std::int64_t, Money> discountOf;   // each discount's own amount, by payment id
-    Money subtotal;      // items - discounts
+    Money subtotal;      // items - discounts, net of taxes included in prices
     Money tax;
     std::map<TaxClass, Money> taxByClass;
     std::map<TaxClass, Money> taxableByClass;   // what each class's tax is on (after its share of discounts)
+    std::vector<TaxLine> taxLines;              // rules-based breakdown (empty for legacy US rates)
     Money netSales() const { return subtotal - giftCardsSold; }   // sales: without gift cards sold
     Money gratuity;      // service charge on the subtotal (owed to the server)
     Money taxableGratuity;   // the gratuity, when it's taxed (TaxRates::taxGratuity; its tax is in `tax`)
