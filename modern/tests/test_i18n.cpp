@@ -129,7 +129,7 @@ TEST_CASE("Languages: two terminals on one server, each in its own", "[i18n]")
     const QVariantList barFields = bar.snapshot()[u"messages"_s].toList();
     Q_UNUSED(barFields)
     bar.invoke(u"sendMessage"_s, {u"everyone"_s, QString()});
-    CHECK(barNotices.last()[0].toString() == u"Escriba el mensaje."_s);
+    CHECK(barNotices.last()[0].toString() == u"Escribe el mensaje."_s);
     patio.invoke(u"sendMessage"_s, {u"everyone"_s, QString()});
     CHECK(patioNotices.last()[0].toString() == u"Type the message."_s);
 }
@@ -166,13 +166,13 @@ TEST_CASE("The page editor's fields in Spanish", "[i18n][editori18n]")
     for (const QVariant &t : e.actionTypes())
         if (t.toMap()[u"type"_s] == u"jump"_s) {
             jump = true;
-            CHECK(t.toMap()[u"label"_s] == u"Ir a página"_s);
+            CHECK(t.toMap()[u"label"_s] == u"Ir a la página"_s);
             CHECK(t.toMap()[u"fields"_s].toList().first().toMap()[u"label"_s] == u"Cómo"_s);
         }
     CHECK(jump);
     // The page list: kinds and roles by name.
     CHECK(e.pageKindName(u"manager"_s) == u"Gerente"_s);
-    CHECK(e.pageRoleName(u"weigh"_s) == u"Pesado"_s);
+    CHECK(e.pageRoleName(u"weigh"_s) == u"Pesar"_s);
     CHECK(e.pageKindName(u"somethingNew"_s) == u"somethingNew"_s);
     bool kindOption = false;
     for (const QVariant &o : find(e.pageFields(), u"kind"_s)[u"options"_s].toList())
